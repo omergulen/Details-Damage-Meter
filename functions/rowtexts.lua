@@ -525,6 +525,28 @@
 		return false
 	end
 
+	--what draws cyrillic names when the selected font can't: the bundled font closest in style, with a scale that gives
+	--its capital letters the height they have in the selected font. fonts not listed here use the game font
+	local CONST_CYRILLIC_MATCHES = {
+		{pattern = "\\accidental presidency%.", file = [[Interface\AddOns\Details\fonts\Oswald-Regular.ttf]], scale = 0.8},
+		{pattern = "\\nueva std cond%.", file = [[Interface\AddOns\Details\fonts\Oswald-Regular.ttf]], scale = 0.76},
+		{pattern = "\\forced square%.", file = [[Interface\AddOns\Details\fonts\Expressway.TTF]], scale = 0.76},
+	}
+
+	--those fonts have small letters, the korean and chinese game fonts look oversized next to them
+	local CONST_ASIAN_SCALE = 0.9
+
+	---@param fontFile string
+	---@return table? match
+	local getCyrillicMatch = function(fontFile)
+		fontFile = fontFile:lower()
+		for _, match in ipairs(CONST_CYRILLIC_MATCHES) do
+			if (fontFile:find(match.pattern)) then
+				return match
+			end
+		end
+	end
+
 	---@type table<string, table> font families by file, size and outline. the game never frees a font object, so they are shared
 	local fontFamilies = {}
 	local amountOfFamilies = 0
@@ -558,18 +580,29 @@
 			return fontFamilies[key]
 		end
 
+		local cyrillicMatch = getCyrillicMatch(fontFile)
+
 		local members = {}
 		for index, alphabet in ipairs(CONST_ALPHABETS) do
 			local memberFile = fontFile
+			local memberSize = fontSize
 
 			--the selected font always draws latin letters and the language of the client
 			local bUseSelectedFont = alphabet == "roman" or alphabet == clientAlphabet or (alphabet == "russian" and hasCyrillicLetters(fontFile))
 			if (not bUseSelectedFont) then
-				local gameFont = GameFontNormal:GetFontObjectForAlphabet(alphabet)
-				memberFile = gameFont and gameFont:GetFont() or fontFile
+				if (cyrillicMatch and alphabet == "russian") then
+					memberFile = cyrillicMatch.file
+					memberSize = fontSize * cyrillicMatch.scale
+				else
+					local gameFont = GameFontNormal:GetFontObjectForAlphabet(alphabet)
+					memberFile = gameFont and gameFont:GetFont() or fontFile
+					if (cyrillicMatch) then
+						memberSize = fontSize * CONST_ASIAN_SCALE
+					end
+				end
 			end
 
-			members[index] = {alphabet = alphabet, file = memberFile, height = fontSize, flags = fontFlags}
+			members[index] = {alphabet = alphabet, file = memberFile, height = memberSize, flags = fontFlags}
 		end
 
 		amountOfFamilies = amountOfFamilies + 1
@@ -579,7 +612,7 @@
 		return fontFamily
 	end
 
-	---set the font of a text which can show unit names, letters missing in the font are drawn with the game font.
+	---set the font of a text which can show unit names, letters missing in the font are drawn with another one.
 	---do not call SetFont, SetFontSize, SetFontFace or SetFontOutline on the fontstring after this, they replace the
 	---whole family with a single file
 	---@param fontString fontstring
