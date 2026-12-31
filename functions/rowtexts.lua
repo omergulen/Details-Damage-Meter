@@ -497,139 +497,58 @@
 		end
 	end
 
-	--a font file only draws the scripts it has glyphs for, and most of the fonts used on bars are latin only: a
-	--unit name in cyrillic, hangul or chinese shows as a row of empty boxes. a font family carries one file per
-	--alphabet and the game picks the one matching the text, without the addon having to read it, so it also works
-	--for names that are secret values.
-	local CONST_ALPHABETS = {"roman", "korean", "simplifiedchinese", "traditionalchinese", "russian"}
-
-	local CONST_LOCALE_ALPHABETS = {
-		["koKR"] = "korean",
-		["zhCN"] = "simplifiedchinese",
-		["zhTW"] = "traditionalchinese",
-		["ruRU"] = "russian",
+	--fonts with cyrillic letters draw them; the latin only fonts used by the skins borrow them from the closest bundled
+	--font, scaled to the same letter height. for any other font the game picks the file.
+	local oswald = [[Interface\AddOns\Details\fonts\Oswald-Regular.ttf]]
+	local expressway = [[Interface\AddOns\Details\fonts\Expressway.TTF]]
+	local cyrillicFonts = {
+		["accidental presidency.ttf"] = {file = oswald, scale = 0.8},
+		["forced square.ttf"] = {file = expressway, scale = 0.76},
+		["oswald-regular.ttf"] = {file = oswald, scale = 1},
+		["expressway.ttf"] = {file = expressway, scale = 1},
+		["arialn.ttf"] = {file = [[Fonts\ARIALN.TTF]], scale = 1},
 	}
 
-	local clientAlphabet = CONST_LOCALE_ALPHABETS[GetLocale()] or "roman"
+	local alphabets = {"roman", "korean", "simplifiedchinese", "traditionalchinese", "russian"}
+	local localeAlphabets = {koKR = "korean", zhCN = "simplifiedchinese", zhTW = "traditionalchinese", ruRU = "russian"}
+	local clientAlphabet = localeAlphabets[GetLocale()] or "roman"
 
-	--fonts a western client can select which also have cyrillic letters, they keep drawing cyrillic names
-	local CONST_CYRILLIC_FONTS = {"\\expressway", "\\oswald", "\\arialn", "_cyr%."}
-
-	local hasCyrillicLetters = function(fontFile)
-		fontFile = fontFile:lower()
-		for _, pattern in ipairs(CONST_CYRILLIC_FONTS) do
-			if (fontFile:find(pattern)) then
-				return true
-			end
-		end
-		return false
-	end
-
-	--what draws cyrillic names when the selected font can't: the bundled font closest in style, with a scale that gives
-	--its capital letters the height they have in the selected font. fonts not listed here use the game font
-	local CONST_CYRILLIC_MATCHES = {
-		{pattern = "\\accidental presidency%.", file = [[Interface\AddOns\Details\fonts\Oswald-Regular.ttf]], scale = 0.8},
-		{pattern = "\\nueva std cond%.", file = [[Interface\AddOns\Details\fonts\Oswald-Regular.ttf]], scale = 0.76},
-		{pattern = "\\forced square%.", file = [[Interface\AddOns\Details\fonts\Expressway.TTF]], scale = 0.76},
-	}
-
-	--those fonts have small letters, the korean and chinese game fonts look oversized next to them
-	local CONST_ASIAN_SCALE = 0.9
-
-	---@param fontFile string
-	---@return table? match
-	local getCyrillicMatch = function(fontFile)
-		fontFile = fontFile:lower()
-		for _, match in ipairs(CONST_CYRILLIC_MATCHES) do
-			if (fontFile:find(match.pattern)) then
-				return match
-			end
-		end
-	end
-
-	---@type table<string, table> font families by file, size and outline. the game never frees a font object, so they are shared
 	local fontFamilies = {}
-	local amountOfFamilies = 0
+	local familyCount = 0
 
-	--never shown, resolves a face and an outline the same way the framework does for any other text
-	local resolverFontString
+	local getFontFamily = function(file, size, flags)
+		local key = file .. size .. flags
+		if (not fontFamilies[key]) then
+			local cyrillicFont = cyrillicFonts[file:lower():match("[^\\/]+$")]
+			local members = {}
 
-	---@param face string font file, LibSharedMedia font name or the name of a font object
-	---@param size number
-	---@param outline any
-	---@return table? fontFamily nil when the client can't create one
-	local getFontFamily = function(face, size, outline)
-		if (not CreateFontFamily or not GameFontNormal.GetFontObjectForAlphabet) then
-			return
-		end
-
-		resolverFontString = resolverFontString or UIParent:CreateFontString(nil, "background", "GameFontHighlight")
-		resolverFontString:SetFontObject("GameFontHighlight")
-		detailsFramework:SetFont(resolverFontString, face, size, outline)
-
-		local fontFile, fontSize, fontFlags = resolverFontString:GetFont()
-		if (not fontFile) then
-			return
-		end
-
-		fontSize = math.floor(fontSize * 100 + 0.5) / 100
-		fontFlags = fontFlags or ""
-
-		local key = fontFile .. "|" .. fontSize .. "|" .. fontFlags
-		if (fontFamilies[key]) then
-			return fontFamilies[key]
-		end
-
-		local cyrillicMatch = getCyrillicMatch(fontFile)
-
-		local members = {}
-		for index, alphabet in ipairs(CONST_ALPHABETS) do
-			local memberFile = fontFile
-			local memberSize = fontSize
-
-			--the selected font always draws latin letters and the language of the client
-			local bUseSelectedFont = alphabet == "roman" or alphabet == clientAlphabet or (alphabet == "russian" and hasCyrillicLetters(fontFile))
-			if (not bUseSelectedFont) then
-				if (cyrillicMatch and alphabet == "russian") then
-					memberFile = cyrillicMatch.file
-					memberSize = fontSize * cyrillicMatch.scale
-				else
-					local gameFont = GameFontNormal:GetFontObjectForAlphabet(alphabet)
-					memberFile = gameFont and gameFont:GetFont() or fontFile
-					if (cyrillicMatch) then
-						memberSize = fontSize * CONST_ASIAN_SCALE
+			for i, alphabet in ipairs(alphabets) do
+				local member = {alphabet = alphabet, file = file, height = size, flags = flags}
+				if (alphabet ~= "roman" and alphabet ~= clientAlphabet) then
+					if (alphabet == "russian" and cyrillicFont) then
+						member.file = cyrillicFont.file
+						member.height = size * cyrillicFont.scale
+					else
+						member.file = GameFontNormal:GetFontObjectForAlphabet(alphabet):GetFont()
 					end
 				end
+				members[i] = member
 			end
 
-			members[index] = {alphabet = alphabet, file = memberFile, height = memberSize, flags = fontFlags}
+			familyCount = familyCount + 1
+			fontFamilies[key] = CreateFontFamily("DetailsRowFontFamily" .. familyCount, members)
 		end
-
-		amountOfFamilies = amountOfFamilies + 1
-		local fontFamily = CreateFontFamily("DetailsRowTextFontFamily" .. amountOfFamilies, members)
-		fontFamilies[key] = fontFamily
-
-		return fontFamily
+		return fontFamilies[key]
 	end
 
-	---set the font of a text which can show unit names, letters missing in the font are drawn with another one.
-	---do not call SetFont, SetFontSize, SetFontFace or SetFontOutline on the fontstring after this, they replace the
-	---whole family with a single file
-	---@param fontString fontstring
-	---@param face string font file, LibSharedMedia font name or the name of a font object
-	---@param size number
-	---@param outline any
+	---set a font that can also draw names in other alphabets, a single font file shows them as empty boxes
 	function rowTexts.SetFont(fontString, face, size, outline)
-		local fontFamily = getFontFamily(face, size, outline)
-		if (not fontFamily) then
-			detailsFramework:SetFont(fontString, face, size, outline)
-			return
-		end
+		detailsFramework:SetFont(fontString, face, size, outline)
 
-		--a font object brings its own color, class colored texts only get theirs back on the next bar refresh
-		local red, green, blue, alpha = fontString:GetTextColor()
-		fontString:SetFontObject(fontFamily)
-		fontString:SetTextColor(red, green, blue, alpha)
+		--SetFontObject also changes the text color
+		local r, g, b, a = fontString:GetTextColor()
+		fontString:SetFontObject(getFontFamily(fontString:GetFont()))
+		fontString:SetTextColor(r, g, b, a)
 	end
 
 	---style one fontstring; called twice per settings index, once for each parallel set.
@@ -639,8 +558,8 @@
 			return
 		end
 
-		--the font goes first: this reaches FontString:SetFontObject, which also brings the
-		--justification, shadow and spacing of the font object
+		--the font goes first: this reaches FontString:SetFont, and it is not worth depending on
+		--that leaving justification, shadow and spacing alone
 		rowTexts.SetFont(fontString, face, size, outline)
 
 		fontString:SetJustifyH(justifyH)
