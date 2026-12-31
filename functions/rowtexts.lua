@@ -497,17 +497,11 @@
 		end
 	end
 
-	--fonts with cyrillic letters draw them; the latin only fonts used by the skins borrow them from the closest bundled
-	--font, scaled to the same letter height. for any other font the game picks the file.
-	local oswald = [[Interface\AddOns\Details\fonts\Oswald-Regular.ttf]]
-	local expressway = [[Interface\AddOns\Details\fonts\Expressway.TTF]]
-	local cyrillicFonts = {
-		["accidental presidency.ttf"] = {file = oswald, scale = 0.8},
-		["forced square.ttf"] = {file = expressway, scale = 0.76},
-		["oswald-regular.ttf"] = {file = oswald, scale = 1},
-		["expressway.ttf"] = {file = expressway, scale = 1},
-		["arialn.ttf"] = {file = [[Fonts\ARIALN.TTF]], scale = 1},
-	}
+	--fonts which can draw cyrillic names, any other font borrows the letters from the game font
+	local cyrillicFonts = {["expressway.ttf"] = true, ["expresswaymononum.ttf"] = true, ["oswald-regular.ttf"] = true, ["arialn.ttf"] = true}
+
+	--gives the letters of the game font the height they have in the default bar font
+	local gameFontScale = 0.88
 
 	local alphabets = {"roman", "korean", "simplifiedchinese", "traditionalchinese", "russian"}
 	local localeAlphabets = {koKR = "korean", zhCN = "simplifiedchinese", zhTW = "traditionalchinese", ruRU = "russian"}
@@ -519,18 +513,14 @@
 	local getFontFamily = function(file, size, flags)
 		local key = file .. size .. flags
 		if (not fontFamilies[key]) then
-			local cyrillicFont = cyrillicFonts[file:lower():match("[^\\/]+$")]
+			local hasCyrillic = cyrillicFonts[file:lower():match("[^\\/]+$")]
 			local members = {}
 
 			for i, alphabet in ipairs(alphabets) do
 				local member = {alphabet = alphabet, file = file, height = size, flags = flags}
-				if (alphabet ~= "roman" and alphabet ~= clientAlphabet) then
-					if (alphabet == "russian" and cyrillicFont) then
-						member.file = cyrillicFont.file
-						member.height = size * cyrillicFont.scale
-					else
-						member.file = GameFontNormal:GetFontObjectForAlphabet(alphabet):GetFont()
-					end
+				if (alphabet ~= "roman" and alphabet ~= clientAlphabet and not (alphabet == "russian" and hasCyrillic)) then
+					member.file = GameFontNormal:GetFontObjectForAlphabet(alphabet):GetFont()
+					member.height = size * gameFontScale
 				end
 				members[i] = member
 			end
