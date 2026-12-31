@@ -541,13 +541,18 @@
 		return fontFamilies[key]
 	end
 
-	---set a font that can also draw names in other alphabets, a single font file shows them as empty boxes
+	--never shown, turns the face, size and outline into what SetFont makes of them
+	local hiddenFontString = UIParent:CreateFontString(nil, "background", "GameFontHighlight")
+
+	---set a font that can also draw names in other alphabets, a single font file shows them as empty boxes.
+	---never call SetFont on the same fontstring, its file is used over the font family even when the family is set later
 	function rowTexts.SetFont(fontString, face, size, outline)
-		detailsFramework:SetFont(fontString, face, size, outline)
+		hiddenFontString:SetFont(GameFontHighlight:GetFont())
+		detailsFramework:SetFont(hiddenFontString, face, size, outline)
 
 		--SetFontObject also changes the text color
 		local r, g, b, a = fontString:GetTextColor()
-		fontString:SetFontObject(getFontFamily(fontString:GetFont()))
+		fontString:SetFontObject(getFontFamily(hiddenFontString:GetFont()))
 		fontString:SetTextColor(r, g, b, a)
 	end
 
@@ -558,7 +563,7 @@
 			return
 		end
 
-		--the font goes first: this reaches FontString:SetFont, and it is not worth depending on
+		--the font goes first: this reaches FontString:SetFontObject, and it is not worth depending on
 		--that leaving justification, shadow and spacing alone
 		rowTexts.SetFont(fontString, face, size, outline)
 
